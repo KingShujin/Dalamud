@@ -169,7 +169,11 @@ internal sealed class SettingsWindow : Window, IDisposable
 
         using (ImRaii.Group())
         {
-            this.DrawSearchBox(sidebarWidth);
+            DalamudComponents.DrawSearchBox(
+                "###settingsSearch",
+                Loc.Localize("DalamudSettingsSearchPlaceholder", "Search for settings..."),
+                ref this.searchInput,
+                sidebarWidth);
             this.DrawSidebar(sidebarWidth);
         }
 
@@ -211,39 +215,6 @@ internal sealed class SettingsWindow : Window, IDisposable
         var contentWidth = (style.WindowPadding.X * 2) + iconWidth + titleWidth + style.ItemSpacing.X;
 
         return Math.Max(180 * ImGuiHelpers.GlobalScale, contentWidth);
-    }
-
-    private void DrawSearchBox(float width)
-    {
-        var showClear = this.IsSearching;
-        var height = ImGui.GetFrameHeight();
-        var position = ImGui.GetCursorScreenPos();
-
-        ImGuiP.RenderFrame(
-            position,
-            position + new Vector2(width, height),
-            ImGui.GetColorU32(ImGuiCol.FrameBg),
-            true,
-            ImGui.GetStyle().FrameRounding);
-
-        using var borderSize = ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 0f);
-
-        using (ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero))
-        {
-            ImGui.SetNextItemWidth(showClear ? width - height : width);
-            ImGui.InputTextWithHint("###searchInput"u8, Loc.Localize("DalamudSettingsSearchPlaceholder", "Search for settings..."), ref this.searchInput, 100, ImGuiInputTextFlags.AutoSelectAll);
-        }
-
-        if (!showClear)
-            return;
-
-        ImGui.SameLine(0, 0);
-
-        using var buttonColor = ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero);
-        using var iconFont = ImRaii.PushFont(UiBuilder.IconFont);
-
-        if (ImGui.Button($"{FontAwesomeIcon.Times.ToIconString()}###clearSearch", new Vector2(height)))
-            this.SetSearchText(string.Empty);
     }
 
     private void DrawSidebar(float width)

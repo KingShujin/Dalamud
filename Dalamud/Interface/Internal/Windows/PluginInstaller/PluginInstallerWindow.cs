@@ -22,6 +22,7 @@ using Dalamud.Interface.Colors;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.ImGuiNotification.Internal;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Textures.Internal;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
@@ -776,8 +777,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() - (5 * ImGuiHelpers.GlobalScale));
 
-        var searchInputWidth = 180 * ImGuiHelpers.GlobalScale;
-        var searchClearButtonWidth = 25 * ImGuiHelpers.GlobalScale;
+        var searchBoxWidth = 210 * ImGuiHelpers.GlobalScale;
 
         var sortByText = Locs.SortBy_Label;
         var sortByTextWidth = ImGui.CalcTextSize(sortByText).X;
@@ -807,7 +807,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         var downShift = ImGui.GetCursorPosY() + (headerTextSize.Y / 4) - 2;
         ImGui.SetCursorPosY(downShift);
 
-        var controlsStartX = windowSize.X - sortSelectWidth - filterButtonWidth - (style.ItemSpacing.X * 3) - searchInputWidth - searchClearButtonWidth;
+        var controlsStartX = windowSize.X - sortSelectWidth - filterButtonWidth - (style.ItemSpacing.X * 2) - searchBoxWidth;
         ImGui.SetCursorPosX(controlsStartX);
 
         var isProfileManager =
@@ -851,25 +851,17 @@ internal class PluginInstallerWindow : Window, IDisposable
         // Disable search if profile editor
         using (ImRaii.Disabled(isProfileManager))
         {
-            var searchTextChanged = false;
-            ImGui.SetNextItemWidth(searchInputWidth);
-            searchTextChanged |= ImGui.InputTextWithHint(
-                "###XlPluginInstaller_Search"u8,
+            var searchTextChanged = DalamudComponents.DrawSearchBox(
+                "###XlPluginInstaller_Search",
                 Locs.Header_SearchPlaceholder,
                 ref this.searchText,
-                100,
-                ImGuiInputTextFlags.AutoSelectAll);
+                searchBoxWidth);
 
-            ImGui.SameLine();
-            ImGui.SetCursorPosY(downShift);
-
-            ImGui.SetNextItemWidth(searchClearButtonWidth);
-            if (ImGuiComponents.IconButton(FontAwesomeIcon.Times))
+            if (searchTextChanged && string.IsNullOrEmpty(this.searchText))
             {
                 this.ClearSearch();
             }
-
-            if (searchTextChanged)
+            else if (searchTextChanged)
             {
                 if (this.adaptiveSort)
                 {
