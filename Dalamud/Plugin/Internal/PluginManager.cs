@@ -1169,6 +1169,7 @@ internal class PluginManager : IInternalDisposableService
     /// <summary>
     /// Gets a value indicating whether the given manifest is eligible for ANYTHING. These are hard
     /// checks that should not allow installation or loading.
+    /// This excludes bans, which need to be checked for separately.
     /// </summary>
     /// <param name="manifest">Plugin manifest.</param>
     /// <returns>If the manifest is eligible.</returns>
@@ -1195,10 +1196,6 @@ internal class PluginManager : IInternalDisposableService
                 return false;
         }
 
-        // Banned
-        if (this.IsManifestBanned(manifest))
-            return false;
-
         return true;
     }
 
@@ -1221,7 +1218,9 @@ internal class PluginManager : IInternalDisposableService
             versionToCheck = remoteManifest.TestingAssemblyVersion;
         }
 
-        return this.bannedPlugins.Any(ban => (ban.Name == manifest.InternalName || ban.Name == Hash.GetStringSha256Hash(manifest.InternalName))
+        var hashedName = Hash.GetStringSha256Hash(manifest.InternalName);
+
+        return this.bannedPlugins.Any(ban => (ban.Name == manifest.InternalName || ban.Name == hashedName)
                                                                         && (ban.AssemblyVersion == null || ban.AssemblyVersion >= versionToCheck));
     }
 
@@ -1230,7 +1229,7 @@ internal class PluginManager : IInternalDisposableService
     /// </summary>
     /// <param name="manifest">Manifest to inspect.</param>
     /// <returns>The reason of the ban, if any.</returns>
-    public string GetBanReason(PluginManifest manifest)
+    public string GetBanReason(IPluginManifest manifest)
     {
         Debug.Assert(this.bannedPlugins != null, "this.bannedPlugins != null");
 
@@ -2007,6 +2006,7 @@ internal class PluginManager : IInternalDisposableService
 
             var updates = this.AvailablePlugins
                               .Where(remoteManifest => plugin.Manifest.InternalName == remoteManifest.InternalName)
+                              .Where(remoteManifest => !this.IsManifestBanned(remoteManifest))
                               .Where(remoteManifest => plugin.Manifest.InstalledFromUrl == remoteManifest.SourceRepo.PluginMasterUrl || !remoteManifest.SourceRepo.IsThirdParty)
                               .Where(remoteManifest => remoteManifest.MinimumDalamudVersion == null || Versioning.GetAssemblyVersionParsed() >= remoteManifest.MinimumDalamudVersion)
                               .Where(remoteManifest => !remoteManifest.IsTestingExclusive || this.UseTesting(remoteManifest))

@@ -125,6 +125,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
     [SuppressMessage("StyleCop.CSharp.OrderingRules", "SA1201:Elements should appear in the correct order", Justification = "Makes sense like this")]
     private List<RemotePluginManifest> pluginListAvailable = [];
+    private HashSet<RemotePluginManifest> bannedManifests = [];
     private List<LocalPlugin> pluginListInstalled = [];
     private List<AvailablePluginUpdate> pluginListUpdatable = [];
     private List<PluginDef> pendingBootPlugins = [];
@@ -246,6 +247,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         IsOrphan = 1 << 6,
         IsTesting = 1 << 7,
         IsIncompatible = 1 << 8,
+        IsInstallableBanned = 1 << 9,
     }
 
     private enum BannerKind
@@ -1492,11 +1494,6 @@ internal class PluginInstallerWindow : Window, IDisposable
                                          .Where(rm => !this.IsManifestFiltered(rm))
                                          .ToList();
 
-        if (filteredAvailableManifests.Count == 0)
-        {
-            return proxies;
-        }
-
         // Go through all AVAILABLE manifests, associate them with a NON-DEV local plugin, if one is available, and remove it from the pile
         foreach (var availableManifest in this.categoryManager.GetCurrentCategoryContent(filteredAvailableManifests).Cast<RemotePluginManifest>())
         {
@@ -2664,14 +2661,15 @@ internal class PluginInstallerWindow : Window, IDisposable
 
             ImGui.TextWrapped(bodyText);
         }
-        else if (plugin is { IsBanned: true })
+        else if (plugin is { IsBanned: true } || flags.HasFlag(PluginHeaderFlags.IsInstallableBanned))
         {
             // Banned warning
             ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
 
-            var bodyText = plugin.BanReason.IsNullOrEmpty()
+            var banReason = plugin != null ? plugin.BanReason : Service<PluginManager>.Get().GetBanReason(manifest);
+            var bodyText = banReason.IsNullOrEmpty()
                                ? Locs.PluginBody_Banned
-                               : Locs.PluginBody_BannedReason(plugin.BanReason);
+                               : Locs.PluginBody_BannedReason(banReason);
             bodyText += " ";
 
             if (flags.HasFlag(PluginHeaderFlags.UpdateAvailable))
@@ -2874,13 +2872,15 @@ internal class PluginInstallerWindow : Window, IDisposable
         var useTesting = pluginManager.UseTesting(manifest);
         var wasSeen = this.WasPluginSeen(manifest.InternalName);
 
-        var isOutdated = this.IsAvailableManifestOutdated(manifest, useTesting);
-        var isIncompatible = this.IsAvailableManifestIncompatible(manifest);
+        var isBanned = this.bannedManifests.Contains(manifest);
+        var isOutdated = !isBanned && this.IsAvailableManifestOutdated(manifest, useTesting);
+        var isIncompatible = !isBanned && this.IsAvailableManifestIncompatible(manifest);
 
         var isInstallBlocked = this.IsInstallBlocked(manifest);
         var enableInstallButton = !isInstallBlocked &&
                                   this.updateStatus != OperationStatus.InProgress &&
                                   this.installStatus != OperationStatus.InProgress &&
+                                  !isBanned &&
                                   !isOutdated &&
                                   !isIncompatible;
 
@@ -2913,6 +2913,11 @@ internal class PluginInstallerWindow : Window, IDisposable
             label += Locs.PluginTitleMod_Incompatible;
         }
 
+        if (isBanned)
+        {
+            label += Locs.PluginTitleMod_BannedError;
+        }
+
         if (this.IsQueuedForBoot(manifest))
         {
             label += Locs.PluginTitleMod_Loading;
@@ -2933,6 +2938,8 @@ internal class PluginInstallerWindow : Window, IDisposable
             flags |= PluginHeaderFlags.IsTesting;
         if (isIncompatible)
             flags |= PluginHeaderFlags.IsIncompatible;
+        if (isBanned)
+            flags |= PluginHeaderFlags.IsInstallableBanned | PluginHeaderFlags.HasTrouble;
 
         if (this.DrawPluginCollapsingHeader(label, null, manifest, flags, () => this.DrawAvailablePluginContextMenu(manifest), entryId))
         {
@@ -2981,7 +2988,7 @@ internal class PluginInstallerWindow : Window, IDisposable
             {
                 ImGuiComponents.DisabledButton(Locs.PluginButton_InstallVersion(versionString));
 
-                if (isInstallBlocked && !isOutdated && !isIncompatible)
+                if (isInstallBlocked && !isBanned && !isOutdated && !isIncompatible)
                     DrawDisabledTooltip(Locs.PluginButtonToolTip_StillLoading);
             }
             else
@@ -3004,7 +3011,7 @@ internal class PluginInstallerWindow : Window, IDisposable
                 ImGuiHelpers.ScaledDummy(3);
             }
 
-            if (!manifest.SourceRepo.IsThirdParty && manifest.AcceptsFeedback && !isOutdated)
+            if (!manifest.SourceRepo.IsThirdParty && manifest.AcceptsFeedback && !isBanned && !isOutdated)
             {
                 ImGui.SameLine();
                 this.DrawSendFeedbackButton(manifest, false, true);
@@ -3026,7 +3033,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         var configuration = Service<DalamudConfiguration>.Get();
         var pluginManager = Service<PluginManager>.Get();
 
-        var hasTestingVersionAvailable = configuration.DoPluginTest && manifest.IsAvailableForTesting;
+        var hasTestingVersionAvailable = configuration.DoPluginTest && manifest.IsAvailableForTesting && !this.bannedManifests.Contains(manifest);
         var isInstallBlocked = this.IsInstallBlocked(manifest);
 
         if (ImGui.BeginPopupContextItem("ItemContextMenu"u8))
@@ -3308,6 +3315,7 @@ internal class PluginInstallerWindow : Window, IDisposable
             var canFeedback = !isThirdParty &&
                               !plugin.IsDev &&
                               !plugin.IsOrphaned &&
+                              !plugin.IsBanned &&
                               remoteManifest != null &&
                               (remoteManifest.DalamudApiLevel == PluginManager.DalamudApiLevel ||
                                (remoteManifest.TestingDalamudApiLevel == PluginManager.DalamudApiLevel && hasTestingAvailable)) &&
@@ -4355,10 +4363,11 @@ internal class PluginInstallerWindow : Window, IDisposable
             if (!this.showUnsupportedPlugins && this.IsAvailableManifestUnsupported(proxy.RemoteManifest))
                 return true;
 
-            // Only show an outdated plugin if we are searching for it, or if the user hid it and may want to unhide it
+            // Only show an outdated or banned plugin if we are searching for it, or if the user hid it and may want to unhide it
             var canUseTesting = Service<PluginManager>.Get().CanUseTesting(proxy.RemoteManifest);
             var isHiddenCategory = this.categoryManager.CurrentCategoryKind == PluginCategoryManager.CategoryKind.Hidden;
-            if (!isHiddenCategory && string.IsNullOrWhiteSpace(this.searchText) && this.IsAvailableManifestOutdated(proxy.RemoteManifest, canUseTesting))
+            var isUnavailable = this.bannedManifests.Contains(proxy.RemoteManifest) || this.IsAvailableManifestOutdated(proxy.RemoteManifest, canUseTesting);
+            if (!isHiddenCategory && string.IsNullOrWhiteSpace(this.searchText) && isUnavailable)
                 return true;
         }
 
@@ -4373,7 +4382,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         if (!this.showThirdPartyPlugins && plugin.IsThirdParty)
             return true;
 
-        if (!this.showUnsupportedPlugins && this.IsInstalledPluginUnsupported(plugin))
+        if (!this.showUnsupportedPlugins && !plugin.IsBanned && this.IsInstalledPluginUnsupported(plugin))
             return true;
 
         return false;
@@ -4382,7 +4391,9 @@ internal class PluginInstallerWindow : Window, IDisposable
     private bool IsAvailableManifestUnsupported(RemotePluginManifest manifest)
     {
         var pluginManager = Service<PluginManager>.Get();
-        return this.IsAvailableManifestOutdated(manifest, pluginManager.UseTesting(manifest)) || this.IsAvailableManifestIncompatible(manifest);
+        return this.IsAvailableManifestOutdated(manifest, pluginManager.UseTesting(manifest)) ||
+               this.IsAvailableManifestIncompatible(manifest) ||
+               this.bannedManifests.Contains(manifest);
     }
 
     private bool IsAvailableManifestOutdated(RemotePluginManifest manifest, bool useTesting)
@@ -4448,6 +4459,9 @@ internal class PluginInstallerWindow : Window, IDisposable
             // By removing installed plugins only when the available plugin list changes (basically when the window is
             // opened), plugins that have been newly installed remain in the available plugin list as installed.
             this.pluginListAvailable = pluginManager.AvailablePlugins.ToList();
+            this.bannedManifests = new HashSet<RemotePluginManifest>(
+                this.pluginListAvailable.Where(pluginManager.IsManifestBanned),
+                ReferenceEqualityComparer.Instance);
             this.pluginListUpdatable = pluginManager.UpdatablePlugins.ToList();
             this.ResortPlugins();
 

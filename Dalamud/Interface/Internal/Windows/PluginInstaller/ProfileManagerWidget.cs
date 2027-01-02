@@ -659,7 +659,7 @@ internal class ProfileManagerWidget
                     var firstAvailableInstalled = pm.InstalledPlugins.FirstOrDefault(x => x.InternalName == profileEntry.InternalName);
                     var installable =
                         pm.AvailablePlugins.FirstOrDefault(
-                            x => x.InternalName == profileEntry.InternalName && !x.SourceRepo.IsThirdParty);
+                            x => x.InternalName == profileEntry.InternalName && !x.SourceRepo.IsThirdParty && !pm.IsManifestBanned(x));
 
                     if (firstAvailableInstalled != null)
                     {
