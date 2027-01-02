@@ -149,7 +149,7 @@ internal sealed class SettingsTabDtr : SettingsTab
 
         ImGui.Text(Loc.Localize("DalamudSettingServerInfoBarDirection", "Server Info Bar direction"));
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, Loc.Localize("DalamudSettingServerInfoBarDirectionHint", "If checked, the Server Info Bar elements will expand to the right instead of the left."));
-        ImGui.Checkbox(Loc.Localize("DalamudSettingServerInfoBarDirection", "Swap Direction"), ref this.dtrSwapDirection);
+        ImGui.Checkbox(Loc.Localize("DalamudSettingServerInfoBarDirectionCheckboxLabel", "Swap Direction"), ref this.dtrSwapDirection);
 
         base.Draw();
     }
